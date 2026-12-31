@@ -1,6 +1,7 @@
 import { analyzeBeats, beatGrid, fitTaps, median } from './beat.js';
-import { buildChart } from './chart.js';
+import { buildChart, isFinger } from './chart.js';
 import { Engine, grade } from './engine.js';
+import { Commentator, finalPhrase } from './phrases.js';
 import { Renderer } from './render.js';
 import { BufferSource, ClockSource, clap, decodeSong, liveliestStart, releaseAudio, renderDemo, unlockAudio } from './audio.js';
 import { LOCAL_TRACKS, downloadTrack, searchTracks } from './search.js';
@@ -189,12 +190,17 @@ function ready(next) {
 $('ready-back').addEventListener('click', () => show(song.back));
 
 function updateModeNote() {
-  $('mode-note').textContent =
-    choice('mode') === 'train'
-      ? 'Dejá el celular apoyado y apretá tus propios glúteos cuando caiga cada ficha.'
-      : 'Tocá el lado que corresponde cuando la ficha llega al aro. Si es larga, mantené.';
+  const fingers = choice('body') === 'fingers';
+  $('mode-note').textContent = {
+    play: fingers
+      ? 'Al medio van las nalgas (redondas) y a los costados los dedos (cuadradas). Tocá la columna de cada ficha.'
+      : 'Tocá el lado que corresponde cuando la ficha llega al aro. Si es larga, mantené.',
+    train: fingers
+      ? 'Apretá tus propios glúteos con las fichas redondas, que van solas, y tocá con el dedo las cuadradas.'
+      : 'Dejá el celular apoyado y apretá tus propios glúteos cuando caiga cada ficha.',
+  }[choice('mode')];
 }
-$('mode').addEventListener('change', updateModeNote);
+for (const group of ['mode', 'body']) $(group).addEventListener('change', updateModeNote);
 updateModeNote();
 
 const sync = $('sync');
@@ -206,7 +212,13 @@ sync.addEventListener('input', () => {
   localStorage.setItem('nb:sync', sync.value);
 });
 
-$('start').addEventListener('click', start);
+$('start').addEventListener('click', () => {
+  if (choice('body') === 'butt') return start();
+  show('warning');
+  $('warning-ok').focus();
+});
+$('warning-ok').addEventListener('click', start);
+$('warning-back').addEventListener('click', () => show('ready'));
 
 async function start() {
   stopRound();
@@ -228,6 +240,7 @@ async function startAudio() {
     from: from + 0.05,
     to: to - 0.5,
     seed: hash(song.track.id),
+    fingers: choice('body') === 'fingers',
   });
   source = new BufferSource(audio.buffer, from - LEAD_IN);
   await source.play();
@@ -272,7 +285,7 @@ $('calibrate').addEventListener('pointerdown', (e) => {
   const from = source.time() + 2.6;
   const to = from + EXTERNAL_SECONDS[choice('length')];
   const beats = beatGrid(fit.phase, fit.period, from, to);
-  const chart = buildChart(beats, { difficulty: choice('difficulty'), from, to, seed: hash(song.track.id) });
+  const chart = buildChart(beats, { difficulty: choice('difficulty'), from, to, seed: hash(song.track.id), fingers: choice('body') === 'fingers' });
   begin(chart, beats, 0);
 });
 
@@ -283,20 +296,30 @@ $('calibrate-back').addEventListener('click', () => {
 
 // ---------- Partida ----------
 function begin(chart, beats, shift) {
-  const auto = choice('mode') === 'train';
-  const game = new Engine(chart, { auto, adaptive: song.kind !== 'audio', onEvent: onGameEvent });
+  const fingers = choice('body') === 'fingers';
+  const train = choice('mode') === 'train';
+  // Entrenar con dedos es mixto: las nalgas las ponés vos y los dedos se juzgan.
+  const auto = train && !fingers;
+  const game = new Engine(chart, { auto, autoLanes: train ? [0, 1] : [], adaptive: song.kind !== 'audio', onEvent: onGameEvent });
   game.shift = shift;
-  round = { game, chart, beats, start: source.time(), period: median(beats.slice(1).map((b, i) => b - beats[i])), paused: false, last: performance.now(), beatIndex: 0 };
-  renderer.reset();
+  round = { game, chart, beats, fingers, train, comments: new Commentator(), start: source.time(), period: median(beats.slice(1).map((b, i) => b - beats[i])), paused: false, last: performance.now(), beatIndex: 0 };
+  renderer.reset(fingers);
   renderer.resize();
   $('coach').classList.remove('gone');
   $('coach').hidden = auto;
+  $('coach').innerText = fingers
+    ? train
+      ? 'Redondas: apretá la cola de verdad\nCuadradas: tocá con el dedo'
+      : 'Al medio: nalgas\nA los costados: dedos'
+    : 'Mitad izquierda: cachete izquierdo\nMitad derecha: cachete derecho';
   show('play');
   keepAwake();
 }
 
 function onGameEvent(e) {
   renderer.event(e);
+  const phrase = round.comments.react(e, round.game.combo, isFinger(e.lane), source.time());
+  if (phrase) renderer.say(phrase);
   if (e.type === 'judge' && e.kind !== 'miss') {
     if (song.kind === 'audio') clap(e.kind === 'perfect');
     navigator.vibrate?.(e.kind === 'perfect' ? 22 : 12);
@@ -328,12 +351,17 @@ function eventTime(e) {
 
 const pointers = new Map();
 const playZone = $('play');
+// Con dedos la pantalla se parte en cuatro columnas, en el mismo orden que la pista.
+const laneAt = (x) => {
+  const at = x / innerWidth;
+  return round.fingers ? [2, 0, 1, 3][Math.min(3, Math.max(0, Math.floor(at * 4)))] : Number(at >= 0.5);
+};
 const held = (lane) => [...pointers.values()].includes(lane);
 
 playZone.addEventListener('pointerdown', (e) => {
   if (e.target.closest('#pause') || !round || round.paused) return;
   e.preventDefault();
-  const lane = e.clientX < innerWidth / 2 ? 0 : 1;
+  const lane = laneAt(e.clientX);
   pointers.set(e.pointerId, lane);
   round.game.press(lane, eventTime(e));
   $('coach').classList.add('gone');
@@ -350,7 +378,7 @@ playZone.addEventListener('contextmenu', (e) => e.preventDefault());
 // Safari de iPhone ignora touch-action en algunos gestos: se frena el scroll y el zoom a mano.
 playZone.addEventListener('touchstart', (e) => e.target.closest('#pause') || e.preventDefault(), { passive: false });
 
-const KEYS = { ArrowLeft: 0, KeyF: 0, ArrowRight: 1, KeyJ: 1 };
+const KEYS = { ArrowLeft: 0, KeyF: 0, ArrowRight: 1, KeyJ: 1, KeyD: 2, KeyK: 3 };
 addEventListener('keydown', (e) => {
   if (screen === 'play' && e.code === 'Escape') return pause();
   if (screen !== 'play' || e.repeat || !(e.code in KEYS)) return;
@@ -388,7 +416,7 @@ $('resume').addEventListener('click', async () => {
   }
   if (!round) return;
   round.game.releaseAll();
-  round.game.holding = [null, null];
+  round.game.holding.fill(null);
   for (const n of round.game.notes) if (n.state === 'holding') n.state = 'hit';
   round.paused = false;
   round.last = performance.now();
@@ -403,13 +431,13 @@ $('quit').addEventListener('click', () => {
 });
 
 function finish() {
-  const { game } = round;
+  const { game, fingers, train } = round;
   stopRound();
-  const result = grade(game.accuracy);
-  $('grade').textContent = game.auto ? '10' : result.letter;
-  $('grade-text').textContent = game.auto ? 'Entrenamiento cumplido' : result.text;
+  const letter = grade(game.accuracy);
+  $('grade').textContent = game.auto ? '10' : letter;
+  $('grade-text').textContent = game.auto ? finalPhrase('train') : finalPhrase(letter);
   $('final-score').textContent = game.auto ? `${game.notes.length} apretadas` : `${game.score.toLocaleString('es-AR')} puntos`;
-  const key = `nb:best:${song.track.id}:${choice('difficulty')}`;
+  const key = `nb:best:${song.track.id}:${choice('difficulty')}${fingers ? (train ? ':dedos-entrenar' : ':dedos') : ''}`;
   const best = Number(localStorage.getItem(key) || 0);
   $('best').hidden = game.auto || song.kind === 'clock';
   $('best').textContent = game.score > best ? '¡Récord nuevo!' : `Tu récord: ${best.toLocaleString('es-AR')}`;

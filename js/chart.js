@@ -7,10 +7,13 @@ export const SECTIONS = [
   { title: 'NALGAGEDÓN', hint: 'Dale con todo' },
 ];
 
+/** Carriles: 0 y 1 son nalgas; 2 y 3, dedos. Los pares van a la mano izquierda. */
+export const isFinger = (lane) => lane >= 2;
+
 export const DIFFICULTIES = {
-  facil: { label: 'Fácil', minGap: 0.62, offbeat: 0, approach: 2.1 },
-  normal: { label: 'Normal', minGap: 0.38, offbeat: 0.25, approach: 1.7 },
-  dificil: { label: 'Difícil', minGap: 0.3, offbeat: 0.6, approach: 1.35 },
+  facil: { label: 'Fácil', minGap: 0.62, offbeat: 0, approach: 2.1, fingers: 0.34, block: 4 },
+  normal: { label: 'Normal', minGap: 0.38, offbeat: 0.25, approach: 1.7, fingers: 0.42, block: 3 },
+  dificil: { label: 'Difícil', minGap: 0.3, offbeat: 0.6, approach: 1.35, fingers: 0.5, block: 2 },
 };
 
 function seeded(seed) {
@@ -32,10 +35,39 @@ function findDownbeat(beats, strengthAt) {
 }
 
 /**
- * Convierte beats en notas: { time, end, lane: 0 izquierda | 1 derecha, section, chord }.
- * end > time significa nota sostenida.
+ * Pasa parte de las notas a los dedos sin tocar los tiempos ni la mano: cada pulgar sigue
+ * con una sola nota a la vez. Los contratiempos y los toques van a los dedos; las
+ * sostenidas quedan siempre en las nalgas. Alterna por bloques, más cortos cuanto más difícil.
  */
-export function buildChart(allBeats, { difficulty = 'normal', strengthAt = null, from = 0, to = Infinity, seed = 7 } = {}) {
+function shareWithFingers(notes, { fingers, block }, mixedChords) {
+  let credit = 0.5;
+  let count = 0;
+  let useFingers = false;
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i];
+    const partner = n.chord ? notes[i + 1] : null;
+    if (partner) i++;
+    if (n.end > n.time) continue;
+    if (!n.offbeat && count++ % block === 0) {
+      credit += fingers;
+      useFingers = credit >= 1;
+      if (useFingers) credit -= 1;
+    }
+    if (partner && mixedChords && n.section === 3) {
+      const target = count % 2 ? n : partner;
+      target.lane += 2;
+    } else if (useFingers || n.offbeat) {
+      n.lane += 2;
+      if (partner) partner.lane += 2;
+    }
+  }
+}
+
+/**
+ * Convierte beats en notas: { time, end, lane, section, chord, offbeat }.
+ * end > time significa nota sostenida. Con fingers, suma los carriles de dedos.
+ */
+export function buildChart(allBeats, { difficulty = 'normal', strengthAt = null, from = 0, to = Infinity, seed = 7, fingers = false } = {}) {
   const cfg = DIFFICULTIES[difficulty];
   let beats = allBeats.filter((b) => b >= from && b <= to);
   if (beats.length < 4) return { notes: [], bounds: [0, 0, 0, 0], approach: cfg.approach, end: from };
@@ -49,9 +81,9 @@ export function buildChart(allBeats, { difficulty = 'normal', strengthAt = null,
   const notes = [];
   const busyUntil = [-1, -1];
   const guard = beat * 0.7;
-  const add = (lane, time, section, holdTo = time, chord = false) => {
+  const add = (lane, time, section, holdTo = time, chord = false, offbeat = false) => {
     if (time < busyUntil[lane]) return false;
-    notes.push({ time, end: holdTo, lane, section, chord });
+    notes.push({ time, end: holdTo, lane, section, chord, offbeat });
     busyUntil[lane] = holdTo > time ? holdTo + guard : time + 0.05;
     return true;
   };
@@ -61,8 +93,8 @@ export function buildChart(allBeats, { difficulty = 'normal', strengthAt = null,
     add(1, time, section, holdTo, true);
   };
   let lane = 0;
-  const alternate = (time, section, holdTo) => {
-    if (add(lane, time, section, holdTo) || add(1 - lane, time, section, holdTo)) lane = 1 - notes[notes.length - 1].lane;
+  const alternate = (time, section, holdTo, offbeat) => {
+    if (add(lane, time, section, holdTo, false, offbeat) || add(1 - lane, time, section, holdTo, false, offbeat)) lane = 1 - notes[notes.length - 1].lane;
   };
   // Las sostenidas duran al menos 0,7 s para que se sientan distintas de un toque.
   const holdBeats = Math.max(1, Math.ceil(0.7 / beat));
@@ -90,11 +122,16 @@ export function buildChart(allBeats, { difficulty = 'normal', strengthAt = null,
       if (step === 1 && next && beat / 2 >= 0.17) {
         const half = (t + next) / 2;
         const accent = strengthAt ? strengthAt(half) > 1.2 : bar === 2;
-        if (accent && random() < cfg.offbeat * (wild ? 1.4 : 1)) alternate(half, section);
+        if (accent && random() < cfg.offbeat * (wild ? 1.4 : 1)) alternate(half, section, half, true);
       }
     }
   }
   notes.sort((a, b) => a.time - b.time || a.lane - b.lane);
+  if (fingers) shareWithFingers(notes, cfg, difficulty === 'dificil');
+  // La ficha izquierda de cada par sabe con cuál se une, para dibujar la barra.
+  notes.forEach((n, i) => {
+    if (n.chord && notes[i + 1]?.chord && notes[i + 1].time === n.time) n.link = notes[i + 1].lane;
+  });
   const end = notes.reduce((m, n) => Math.max(m, n.end), first);
   return { notes, bounds, approach: cfg.approach, end };
 }

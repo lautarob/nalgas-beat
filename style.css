@@ -59,6 +59,9 @@ input[type=search] { min-width: 0; font: 700 1rem inherit; font-family: inherit;
 .song span { color: var(--ink); }
 .song a { font-size: .88rem; font-weight: 700; color: var(--ink); padding-block: 4px; }
 .options { display: flex; gap: 8px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.pair .options { gap: 5px; }
+.pair .options span { font-size: .82rem; padding: 4px 2px; }
 .options label { position: relative; flex: 1 1 0; }
 h3 { margin: 0 0 6px; font-weight: 800; font-size: .92rem; }
 .options input { position: absolute; inset: 0; margin: 0; opacity: 0; }
@@ -84,6 +87,8 @@ a { color: #4426c9; }
 .modal { background: #1c1230c4; align-items: center; z-index: 2; }
 .card { width: 100%; max-width: 350px; margin: auto; padding: 22px; border: 4px solid var(--ink); border-radius: 26px; background: var(--cream); display: grid; gap: 12px; text-align: center; }
 .card p { margin: 0; }
+.sign { justify-items: center; overflow: hidden; padding-top: 0; }
+.stripes { justify-self: stretch; height: 22px; margin: 0 -22px 6px; border-bottom: 4px solid var(--ink); background: repeating-linear-gradient(-45deg, var(--ink) 0 14px, #ffd23f 14px 28px); }
 #grade { font-size: 5rem; line-height: 1; font-weight: 900; color: var(--coral); -webkit-text-stroke: 8px var(--ink); paint-order: stroke fill; }
 #final-score { font-size: 1.9rem; font-weight: 900; }
 dl { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

@@ -1,11 +1,16 @@
 // Dibujo del juego en canvas. Todo el arte es propio y se genera por código.
-import { SECTIONS } from './chart.js';
+import { SECTIONS, isFinger } from './chart.js';
 
 const INK = '#1c1230';
 export const LANES = [
   { main: '#22d3b6', dark: '#0c8f82', floor: '#123a4a', lit: '#1d6a72' },
   { main: '#ff6b57', dark: '#c23a35', floor: '#4a1a3d', lit: '#8c3450' },
+  { main: '#a98bff', dark: '#6a48d0', floor: '#2a2560', lit: '#5442a8' },
+  { main: '#ffd23f', dark: '#c98a12', floor: '#4d3a22', lit: '#8f6a26' },
 ];
+// Posición de cada carril en la pista, de -1 a 1.
+const BUTT_ONLY = [[-1, 0], [0, 1]];
+const WITH_FINGERS = [[-0.5, 0], [0, 0.5], [-1, -0.5], [0.5, 1]];
 const SKIES = [
   ['#ffc94d', '#ffb52e'],
   ['#8ee05a', '#74cf43'],
@@ -18,10 +23,7 @@ export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.c = canvas.getContext('2d');
-    this.squeeze = [0, 0];
-    this.flash = [0, 0];
-    this.particles = [];
-    this.message = null;
+    this.reset();
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -41,28 +43,42 @@ export class Renderer {
     this.vanish = this.h * 0.17;
   }
 
-  reset() {
+  reset(fingers = false) {
+    this.lanes = fingers ? WITH_FINGERS : BUTT_ONLY;
+    this.trackWidth = fingers ? 0.47 : 0.42; // la mitad, en proporción a la pantalla
+    this.discSize = fingers ? 0.108 : 0.155;
     this.particles = [];
-    this.message = null;
-    this.squeeze = [0, 0];
-    this.flash = [0, 0];
+    this.verdicts = [];
+    this.phrase = null;
+    this.squeeze = [0, 0, 0, 0];
+    this.flash = [0, 0, 0, 0];
+  }
+
+  /** Frase larga: va en el cielo, arriba del horizonte, donde nunca hay fichas. */
+  say({ text, color }) {
+    this.phrase = { text, color, age: 0 };
+  }
+
+  #center(lane) {
+    return (this.lanes[lane][0] + this.lanes[lane][1]) / 2;
   }
 
   event(e) {
-    const texts = { perfect: ['¡PERFECTO!', '#fff27a'], good: ['¡BIEN!', '#b9ffe9'], miss: ['UY...', '#ffb3a8'] };
     if (e.type === 'judge') {
-      const [text, color] = texts[e.kind];
-      this.message = { text: e.hold && e.kind !== 'miss' ? '¡AGUANTÁ!' : text, color, lane: e.lane, life: 1 };
+      const [text, color] = { perfect: ['PERFECTO', '#fff27a'], good: ['BIEN', '#b9ffe9'], miss: ['UY', '#ffb3a8'] }[e.kind];
+      if (!e.auto) this.#verdict(e.lane, text, color);
       if (e.kind !== 'miss') this.#burst(e.lane, e.kind === 'perfect' ? 12 : 6);
-    } else if (e.type === 'held') {
-      this.message = { text: '¡QUÉ FIRMEZA!', color: '#fff27a', lane: e.lane, life: 1 };
-      this.#burst(e.lane, 14);
-    } else if (e.type === 'drop') this.message = { text: 'SE AFLOJÓ', color: '#ffb3a8', lane: e.lane, life: 1 };
+    } else if (e.type === 'held') this.#burst(e.lane, 14);
+  }
+
+  // Un veredicto corto por mano, debajo del aro: ahí las fichas ya pasaron.
+  #verdict(lane, text, color) {
+    this.verdicts[lane % 2] = { text, color, life: 1 };
   }
 
   #burst(lane, count) {
     this.flash[lane] = 1;
-    const p = this.#project(lane ? 0.5 : -0.5, 0);
+    const p = this.#project(this.#center(lane), 0);
     for (let i = 0; i < (this.calm ? 3 : count); i++) {
       const a = -Math.PI * Math.random();
       const v = 120 + Math.random() * 230;
@@ -74,7 +90,7 @@ export class Renderer {
   #project(x, z) {
     const k = (this.hitY - this.vanish) / (this.horizon - this.vanish) - 1;
     const s = 1 / Math.max(0.35, 1 + k * z);
-    return { x: this.cx + x * this.unit * 0.42 * s, y: this.vanish + (this.hitY - this.vanish) * s, s };
+    return { x: this.cx + x * this.unit * this.trackWidth * s, y: this.vanish + (this.hitY - this.vanish) * s, s };
   }
 
   #text(text, x, y, size, color, align = 'center', max) {
@@ -102,11 +118,37 @@ export class Renderer {
     c.fill();
   }
 
+  // Las de dedos son cuadradas y con una mano que señala, para no confundirlas al vuelo.
+  #key(lane, z) {
+    const { c } = this;
+    const p = this.#project(this.#center(lane), z);
+    const r = this.unit * this.discSize * p.s;
+    const color = LANES[lane];
+    c.save();
+    c.translate(p.x, p.y);
+    c.lineWidth = Math.max(1, r * 0.1);
+    c.lineJoin = 'round';
+    c.strokeStyle = INK;
+    for (const [dy, fill] of [[0.2, color.dark], [-0.06, color.main]]) {
+      c.fillStyle = fill;
+      c.beginPath();
+      c.roundRect(-r * 0.92, r * (dy - 0.6), r * 1.84, r * 1.2, r * 0.26);
+      c.fill();
+      c.stroke();
+    }
+    c.fillStyle = '#fff6e6';
+    c.beginPath();
+    c.roundRect(-r * 0.4, -r * 0.12, r * 0.8, r * 0.52, r * 0.16);
+    c.roundRect(-r * 0.4, -r * 0.55, r * 0.27, r * 0.7, r * 0.13);
+    c.fill();
+    c.restore();
+  }
+
   // Cada ficha es media nalga: cuando caen juntas forman el durazno completo.
   #disc(lane, z) {
     const { c } = this;
-    const p = this.#project(lane ? 0.5 : -0.5, z);
-    const r = this.unit * 0.155 * p.s;
+    const p = this.#project(this.#center(lane), z);
+    const r = this.unit * this.discSize * p.s;
     const color = LANES[lane];
     c.save();
     c.translate(p.x, p.y);
@@ -140,8 +182,7 @@ export class Renderer {
     this.#sky(SKIES[section], time);
 
     // Pista
-    for (const lane of [0, 1]) {
-      const [x0, x1] = lane ? [0, 1] : [-1, 0];
+    for (const [lane, [x0, x1]] of this.lanes.entries()) {
       this.#quad(x0, x1, -0.35, 1, LANES[lane].floor);
       const active = game.pressed[lane] || game.holding[lane];
       this.flash[lane] = Math.max(0, this.flash[lane] - dt * 4);
@@ -155,6 +196,7 @@ export class Renderer {
     this.#quad(-1.09, -1, -0.35, 1, '#fff6e6');
     this.#quad(1, 1.09, -0.35, 1, '#fff6e6');
     this.#quad(-0.012, 0.012, -0.35, 1, '#ffffff88');
+    if (this.lanes.length > 2) for (const x of [-0.5, 0.5]) this.#quad(x - 0.006, x + 0.006, -0.35, 1, '#ffffff44');
     for (const b of view.beats) {
       const z = (b + game.shift - time) / approach;
       if (z > 1) break;
@@ -162,13 +204,14 @@ export class Renderer {
     }
 
     // Aros de golpe
-    for (const lane of [0, 1]) {
-      const p = this.#project(lane ? 0.5 : -0.5, 0);
-      const r = this.unit * (0.17 + beatPulse * 0.008);
+    for (const lane of this.lanes.keys()) {
+      const p = this.#project(this.#center(lane), 0);
+      const r = this.unit * (this.discSize + 0.012 + beatPulse * 0.006);
+      c.beginPath();
+      if (isFinger(lane)) c.roundRect(p.x - r, p.y - r * 0.68, r * 2, r * 1.36, r * 0.3);
+      else c.ellipse(p.x, p.y, r, r * (this.lanes.length > 2 ? 0.66 : 0.56), 0, 0, Math.PI * 2);
       c.lineWidth = 9;
       c.strokeStyle = INK;
-      c.beginPath();
-      c.ellipse(p.x, p.y, r, r * 0.56, 0, 0, Math.PI * 2);
       c.stroke();
       c.lineWidth = 5;
       c.strokeStyle = this.flash[lane] > 0.1 || game.pressed[lane] ? '#fff' : LANES[lane].main;
@@ -185,37 +228,69 @@ export class Renderer {
       if (n.state === 'holding') z = 0;
       c.globalAlpha = n.state === 'missed' || n.state === 'broken' ? 0.35 : Math.min(1, (1 - z) * 6);
       if (n.end > n.time) {
-        const x = n.lane ? 0.5 : -0.5;
+        const x = this.#center(n.lane);
+        const half = this.discSize * 1.3;
         const tail = Math.min(1, (game.noteEnd(n) - time) / approach);
         if (tail > z) {
-          this.#quad(x - 0.2, x + 0.2, z, tail, LANES[n.lane].main);
-          this.#quad(x - 0.09, x + 0.09, z, tail, '#fff6e6');
+          this.#quad(x - half, x + half, z, tail, LANES[n.lane].main);
+          this.#quad(x - half * 0.45, x + half * 0.45, z, tail, '#fff6e6');
         }
       }
-      if (n.chord && n.lane === 0 && n.state === 'pending') this.#quad(-0.2, 0.2, z - 0.012, z + 0.02, '#ffe04d');
-      this.#disc(n.lane, z);
+      if (n.link !== undefined && n.state === 'pending') this.#quad(this.#center(n.lane), this.#center(n.link), z - 0.012, z + 0.02, '#ffe04d');
+      if (isFinger(n.lane)) this.#key(n.lane, z);
+      else this.#disc(n.lane, z);
       c.globalAlpha = 1;
     }
 
-    for (const lane of [0, 1]) {
+    for (const lane of this.lanes.keys()) {
       const target = game.pressed[lane] || game.holding[lane] || this.flash[lane] > 0.55 ? 1 : 0;
       this.squeeze[lane] += (target - this.squeeze[lane]) * Math.min(1, dt * 24);
     }
     this.capybara(this.cx, h * 0.985, this.unit * 0.0105 * Math.min(1, h / 640), time, beatPulse, this.squeeze);
     this.#particles(dt);
     this.#hud(game, section, time, view);
-    if (this.message) {
-      const m = this.message;
-      m.life -= dt * 1.7;
-      if (m.life <= 0) this.message = null;
-      else {
-        c.globalAlpha = Math.min(1, m.life * 3);
-        const pop = 1 + Math.max(0, m.life - 0.8) * 1.2;
-        this.#text(m.text, this.cx, this.h * 0.415 - (1 - m.life) * 14, this.unit * 0.075 * pop, m.color);
-        c.globalAlpha = 1;
+    for (const [side, v] of this.verdicts.entries()) {
+      if (!v || (v.life -= dt * 2.2) <= 0) continue;
+      c.globalAlpha = Math.min(1, v.life * 3);
+      const pop = 1 + Math.max(0, v.life - 0.8);
+      this.#text(v.text, this.cx + (side ? 1 : -1) * this.unit * 0.33, this.hitY + this.unit * 0.165, this.unit * 0.046 * pop, v.color);
+      c.globalAlpha = 1;
+    }
+    this.#phrase(dt, view);
+    if (view.countdown) this.#text(view.countdown, w / 2, h * 0.37, this.unit * 0.24, '#fff');
+  }
+
+  #phrase(dt, view) {
+    const p = this.phrase;
+    if (!p) return;
+    p.age += dt;
+    if (p.age > 2.4) {
+      this.phrase = null;
+      return;
+    }
+    const { c, w, unit } = this;
+    const top = view.safeTop + 22 + unit * 0.235;
+    const room = this.horizon - 6 - top;
+    const fit = (lines, size) => {
+      c.font = `900 ${size}px ${FONT}`;
+      return Math.min(size, (size * (w - 44)) / Math.max(...lines.map((l) => c.measureText(l).width)));
+    };
+    const words = p.text.split(' ');
+    const cuts = words.map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')]).slice(0, -1);
+    const halves = cuts.sort((a, b) => Math.abs(a[0].length - a[1].length) - Math.abs(b[0].length - b[1].length))[0];
+    let lines = [p.text];
+    let size = fit(lines, Math.min(unit * 0.07, room * 0.75));
+    if (halves) {
+      const two = fit(halves, Math.min(unit * 0.07, room * 0.42));
+      if (two > size) {
+        size = two;
+        lines = halves;
       }
     }
-    if (view.countdown) this.#text(view.countdown, w / 2, h * 0.37, this.unit * 0.24, '#fff');
+    const pop = this.calm ? 1 : 1 + Math.max(0, 0.16 - p.age) * 0.9;
+    c.globalAlpha = Math.min(1, p.age * 10, (2.4 - p.age) * 4);
+    lines.forEach((line, i) => this.#text(line, this.cx, top + room / 2 + (i - (lines.length - 1) / 2) * size * 1.16, size * pop, p.color));
+    c.globalAlpha = 1;
   }
 
   #sky([a, b], time) {
@@ -282,7 +357,7 @@ export class Renderer {
   }
 
   /** El carpincho protagonista, de espaldas. (x, y) es el piso y k la escala. */
-  capybara(x, y, k, time, pulse, [left, right]) {
+  capybara(x, y, k, time, pulse, [left, right, pointL = 0, pointR = 0]) {
     const { c } = this;
     const sway = this.calm ? 0 : Math.sin(time * 3) * 1.2 + (right - left) * 1.6;
     c.save();
@@ -311,14 +386,25 @@ export class Renderer {
       shape('#fff6e6', () => c.roundRect(s * 10.5 - 7, -5, 14, 5, 2.4));
     }
     c.translate(sway, -pulse * 1.4);
-    // Brazos
+    // Brazos: cuelgan, y se levantan señalando cuando juega ese dedo
     for (const s of [-1, 1]) {
       const q = s < 0 ? left : right;
+      const up = s < 0 ? pointL : pointR;
+      if (up < 0.4) {
+        shape(furDark, () => {
+          c.moveTo(s * 14, -49);
+          c.quadraticCurveTo(s * (28 - q * 2), -44, s * (25 - q * 4), -28);
+          c.quadraticCurveTo(s * (22 - q * 4), -24, s * (19 - q * 3), -28);
+          c.quadraticCurveTo(s * 21, -38, s * 13, -40);
+        });
+        continue;
+      }
+      shape(furDark, () => c.roundRect(s * 24.5 - 1.7, -77, 3.4, 12, 1.7));
       shape(furDark, () => {
-        c.moveTo(s * 14, -49);
-        c.quadraticCurveTo(s * (28 - q * 2), -44, s * (25 - q * 4), -28);
-        c.quadraticCurveTo(s * (22 - q * 4), -24, s * (19 - q * 3), -28);
-        c.quadraticCurveTo(s * 21, -38, s * 13, -40);
+        c.moveTo(s * 13, -50);
+        c.quadraticCurveTo(s * 20, -54, s * 20, -67);
+        c.quadraticCurveTo(s * 25, -71, s * 29, -66);
+        c.quadraticCurveTo(s * 30, -48, s * 14, -39);
       });
     }
     // Torso

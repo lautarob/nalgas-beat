@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeBeats, fitTaps, beatGrid } from '../js/beat.js';
-import { buildChart, DIFFICULTIES } from '../js/chart.js';
+import { buildChart, DIFFICULTIES, isFinger } from '../js/chart.js';
 import { Engine } from '../js/engine.js';
+import { Commentator, FINALS, PHRASES, PhraseBag } from '../js/phrases.js';
 import { isPlayable } from '../js/search.js';
 
 const RATE = 44100;
@@ -126,4 +127,71 @@ test('la corrección adaptativa absorbe un desfasaje constante', () => {
   }
   assert.ok(Math.abs(g.shift - 0.08) < 0.02, `shift ${g.shift}`);
   assert.equal(g.counts.miss, 0);
+});
+
+for (const difficulty of Object.keys(DIFFICULTIES)) {
+  test(`culo y dedos en ${difficulty}: reparte las notas sin cambiar el ritmo`, () => {
+    for (const bpm of [80, 105, 128, 174]) {
+      const beats = beatGrid(0.4, 60 / bpm, 0, 90);
+      const butt = buildChart(beats, { difficulty }).notes;
+      const { notes } = buildChart(beats, { difficulty, fingers: true });
+      assert.ok(butt.every((n) => !isFinger(n.lane)), 'solo culo no usa dedos');
+      assert.deepEqual(notes.map((n) => [n.time, n.end, n.lane % 2]), butt.map((n) => [n.time, n.end, n.lane]));
+      const share = notes.filter((n) => isFinger(n.lane)).length / notes.length;
+      assert.ok(share > 0.2 && share < 0.65, `dedos ${share.toFixed(2)} a ${bpm}`);
+      assert.ok(notes.every((n) => n.end === n.time || !isFinger(n.lane)), 'las sostenidas son de nalga');
+      for (const section of [0, 1, 2, 3]) {
+        const kinds = new Set(notes.filter((n) => n.section === section).map((n) => isFinger(n.lane)));
+        assert.equal(kinds.size, 2, `el tramo ${section} mezcla nalgas y dedos`);
+      }
+    }
+  });
+}
+
+test('más dificultad da más dedos', () => {
+  const share = (difficulty) => {
+    const { notes } = buildChart(beatGrid(0, 0.5, 0, 120), { difficulty, fingers: true });
+    return notes.filter((n) => isFinger(n.lane)).length / notes.length;
+  };
+  assert.ok(share('facil') < share('dificil'));
+});
+
+test('entrenar con dedos: las nalgas van solas y solo puntúan los dedos', () => {
+  const chart = { end: 3, notes: [{ time: 1, end: 1, lane: 0 }, { time: 2, end: 2, lane: 3 }, { time: 3, end: 3, lane: 2 }] };
+  const g = new Engine(chart, { autoLanes: [0, 1] });
+  g.press(0, 0.95);
+  g.update(1.01);
+  assert.equal(g.score, 0);
+  assert.equal(g.notes[0].state, 'hit');
+  g.press(3, 2);
+  g.release(3, 2.1);
+  g.update(3.5);
+  assert.deepEqual(g.counts, { perfect: 1, good: 0, miss: 1 });
+});
+
+test('hay más de 40 frases, todas distintas y cortas', () => {
+  const all = [...Object.values(PHRASES), ...Object.values(FINALS)].flat();
+  assert.ok(Object.values(PHRASES).flat().length >= 40);
+  assert.equal(new Set(all).size, all.length);
+  for (const p of all) assert.ok(p.length <= 42, p);
+});
+
+test('las frases no se repiten seguidas y se agotan antes de volver', () => {
+  const bag = new PhraseBag({ a: ['1', '2', '3'] });
+  const said = Array.from({ length: 300 }, () => bag.next('a'));
+  for (let i = 1; i < said.length; i++) assert.notEqual(said[i], said[i - 1]);
+  assert.equal(new Set(said.slice(0, 3)).size, 3);
+});
+
+test('el relator reacciona a lo que pasa sin atropellarse', () => {
+  const c = new Commentator(() => 0.99);
+  const from = (kind, said) => assert.ok(PHRASES[kind].includes(said?.text), `${kind}: ${said?.text}`);
+  const hit = { type: 'judge', kind: 'perfect', lane: 0 };
+  from('perfect', c.react(hit, 1, false, 0));
+  assert.equal(c.react(hit, 2, false, 1), null);
+  from('combo', c.react(hit, 10, false, 2));
+  from('comboLost', c.react({ type: 'judge', kind: 'miss', lane: 0 }, 0, false, 5));
+  from('miss', c.react({ type: 'judge', kind: 'miss', lane: 0 }, 0, false, 9));
+  from('drop', c.react({ type: 'drop', lane: 0 }, 0, false, 13));
+  from('streak', c.react(hit, 50, false, 20));
 });

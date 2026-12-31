@@ -63,6 +63,13 @@
         <label><input type="radio" name="difficulty" value="dificil"><span>Difícil</span></label>
         </div>
       </div>
+      <div class="group" id="body" role="radiogroup" aria-labelledby="body-label"><h3 id="body-label">¿Con qué jugás?</h3>
+        <div class="options">
+        <label><input type="radio" name="body" value="butt" checked><span>Solo culo</span></label>
+        <label><input type="radio" name="body" value="fingers"><span>Culo y dedos</span></label>
+        </div>
+      </div>
+      <div class="pair">
       <div class="group" id="length" role="radiogroup" aria-labelledby="length-label"><h3 id="length-label">Duración</h3>
         <div class="options">
         <label><input type="radio" name="length" value="short"><span>Corta</span></label>
@@ -75,11 +82,22 @@
         <label><input type="radio" name="mode" value="train"><span>Entrenar</span></label>
         </div>
       </div>
+      </div>
       <p class="note" id="mode-note"></p>
       <label class="range" id="sync-row">Ajuste de sonido: <output id="sync-value">0 ms</output>
         <input type="range" id="sync" min="-300" max="300" step="10" value="0">
       </label>
       <button class="btn primary" id="start">¡A mover!</button>
+    </section>
+
+    <section id="warning" class="screen modal" role="dialog" aria-modal="true" aria-labelledby="warning-text" hidden>
+      <div class="card sign"><div class="stripes"></div>
+        <svg viewBox="0 0 100 90" width="104" aria-hidden="true"><path d="M50 7 94 83H6Z" fill="#ffd23f" stroke="#1c1230" stroke-width="7" stroke-linejoin="round"/><path d="M50 33v24" stroke="#1c1230" stroke-width="9" stroke-linecap="round"/><circle cx="50" cy="71" r="5" fill="#1c1230"/></svg>
+        <h2 id="warning-text">Cuidado con lo que pensás, pillín pillín</h2>
+        <p>Los dedos son para tocar la pantalla.</p>
+        <button class="btn primary" id="warning-ok">Ya sé, dale</button>
+        <button class="btn" id="warning-back">Volver</button>
+      </div>
     </section>
 
     <section id="calibrate" class="screen tapzone" hidden>
@@ -91,7 +109,7 @@
 
     <section id="play" class="screen" hidden>
       <button id="pause" aria-label="Pausar">II</button>
-      <p id="coach">Mitad izquierda: cachete izquierdo<br>Mitad derecha: cachete derecho</p>
+      <p id="coach"></p>
     </section>
 
     <section id="paused" class="screen modal" hidden>

@@ -3,10 +3,12 @@ export const PERFECT = 0.065;
 export const GOOD = 0.14;
 
 export class Engine {
-  constructor(chart, { auto = false, adaptive = false, onEvent = () => {} } = {}) {
+  constructor(chart, { auto = false, autoLanes = [], adaptive = false, onEvent = () => {} } = {}) {
     this.notes = chart.notes.map((n) => ({ ...n, state: 'pending' }));
     this.end = chart.end;
     this.auto = auto;
+    // Carriles que se tocan solos: todos al entrenar, o solo las nalgas en el modo mixto.
+    this.autoLanes = auto ? [0, 1, 2, 3] : autoLanes;
     this.adaptive = adaptive;
     this.onEvent = onEvent;
     this.shift = 0; // corrección fina aprendida de los toques (música de otra app)
@@ -14,8 +16,8 @@ export class Engine {
     this.combo = 0;
     this.maxCombo = 0;
     this.counts = { perfect: 0, good: 0, miss: 0 };
-    this.holding = [null, null];
-    this.pressed = [false, false];
+    this.holding = [null, null, null, null];
+    this.pressed = [false, false, false, false];
   }
 
   get multiplier() {
@@ -35,7 +37,14 @@ export class Engine {
     return note.end + this.shift;
   }
 
+  // Lo que juega solo no suma puntos, salvo en el entrenamiento completo.
+  #counts(note) {
+    return this.auto || !this.autoLanes.includes(note.lane);
+  }
+
   #judge(kind, note) {
+    const event = { type: 'judge', kind, lane: note.lane, hold: note.end > note.time };
+    if (!this.#counts(note)) return this.onEvent({ ...event, auto: true });
     this.counts[kind]++;
     if (kind === 'miss') this.combo = 0;
     else {
@@ -43,12 +52,12 @@ export class Engine {
       this.maxCombo = Math.max(this.maxCombo, this.combo);
       this.score += (kind === 'perfect' ? 100 : 60) * this.multiplier;
     }
-    this.onEvent({ type: 'judge', kind, lane: note.lane, hold: note.end > note.time });
+    this.onEvent(event);
   }
 
   press(lane, time) {
+    if (this.autoLanes.includes(lane)) return;
     this.pressed[lane] = true;
-    if (this.auto) return;
     let best = null;
     for (const n of this.notes) {
       const d = this.noteTime(n) - time;
@@ -78,7 +87,7 @@ export class Engine {
   release(lane, time) {
     this.pressed[lane] = false;
     const note = this.holding[lane];
-    if (!note || this.auto) return;
+    if (!note || this.autoLanes.includes(lane)) return;
     if (time >= this.noteEnd(note) - 0.18) this.#finish(note);
     else {
       note.state = 'broken';
@@ -91,15 +100,16 @@ export class Engine {
   #finish(note) {
     note.state = 'hit';
     this.holding[note.lane] = null;
-    this.score += 50 * this.multiplier;
-    this.onEvent({ type: 'held', lane: note.lane });
+    const counts = this.#counts(note);
+    if (counts) this.score += 50 * this.multiplier;
+    this.onEvent({ type: 'held', lane: note.lane, auto: !counts });
   }
 
   update(time) {
     for (const n of this.notes) {
       if (this.noteTime(n) > time) break;
       if (n.state !== 'pending') continue;
-      if (this.auto) this.#start(n, 'perfect');
+      if (this.autoLanes.includes(n.lane)) this.#start(n, 'perfect');
       else if (time - this.noteTime(n) > GOOD) {
         n.state = 'missed';
         this.#judge('miss', n);
@@ -111,14 +121,14 @@ export class Engine {
       const ticks = Math.floor((t - note.scoredTo) / 0.1);
       if (ticks > 0) {
         note.scoredTo += ticks * 0.1;
-        this.score += ticks * 5 * this.multiplier;
+        if (this.#counts(note)) this.score += ticks * 5 * this.multiplier;
       }
       if (time >= this.noteEnd(note)) this.#finish(note);
     }
   }
 
   releaseAll() {
-    this.pressed = [false, false];
+    this.pressed = [false, false, false, false];
   }
 
   isOver(time) {
@@ -127,9 +137,9 @@ export class Engine {
 }
 
 export function grade(accuracy) {
-  if (accuracy >= 0.95) return { letter: 'S', text: 'Nalgas de acero' };
-  if (accuracy >= 0.85) return { letter: 'A', text: 'Cachetes de campeonato' };
-  if (accuracy >= 0.7) return { letter: 'B', text: 'Buen meneo' };
-  if (accuracy >= 0.5) return { letter: 'C', text: 'Falta sentadilla' };
-  return { letter: 'D', text: 'Cola de flan' };
+  if (accuracy >= 0.95) return 'S';
+  if (accuracy >= 0.85) return 'A';
+  if (accuracy >= 0.7) return 'B';
+  if (accuracy >= 0.5) return 'C';
+  return 'D';
 }
