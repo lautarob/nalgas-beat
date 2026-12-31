@@ -56,23 +56,31 @@
     <section id="ready" class="screen panel" hidden>
       <header class="bar"><button class="back" id="ready-back" aria-label="Volver">←</button><h2>Lista para jugar</h2></header>
       <div class="song"><img id="song-cover" alt="" hidden><div><strong id="song-title"></strong><span id="song-artist"></span><span id="song-bpm"></span></div></div>
-      <fieldset id="difficulty"><legend>Dificultad</legend>
+      <div class="group" id="difficulty" role="radiogroup" aria-labelledby="difficulty-label"><h3 id="difficulty-label">Dificultad</h3>
+        <div class="options">
         <label><input type="radio" name="difficulty" value="facil"><span>Fácil</span></label>
         <label><input type="radio" name="difficulty" value="normal" checked><span>Normal</span></label>
         <label><input type="radio" name="difficulty" value="dificil"><span>Difícil</span></label>
-      </fieldset>
-      <fieldset id="length"><legend>Duración</legend>
+        </div>
+      </div>
+      <div class="group" id="length" role="radiogroup" aria-labelledby="length-label"><h3 id="length-label">Duración</h3>
+        <div class="options">
         <label><input type="radio" name="length" value="short"><span>Corta</span></label>
         <label><input type="radio" name="length" value="long" checked><span>Larga</span></label>
-      </fieldset>
-      <fieldset id="where" hidden><legend>¿Dónde suena?</legend>
+        </div>
+      </div>
+      <div class="group" id="where" role="radiogroup" aria-labelledby="where-label" hidden><h3 id="where-label">¿Dónde suena?</h3>
+        <div class="options">
         <label><input type="radio" name="where" value="app" checked><span>App de Spotify</span></label>
         <label><input type="radio" name="where" value="web"><span>En esta página</span></label>
-      </fieldset>
-      <fieldset id="mode"><legend>Modo</legend>
+        </div>
+      </div>
+      <div class="group" id="mode" role="radiogroup" aria-labelledby="mode-label"><h3 id="mode-label">Modo</h3>
+        <div class="options">
         <label><input type="radio" name="mode" value="play" checked><span>Tocar</span></label>
         <label><input type="radio" name="mode" value="train"><span>Entrenar</span></label>
-      </fieldset>
+        </div>
+      </div>
       <p class="note" id="mode-note"></p>
       <label class="range" id="sync-row">Ajuste de sonido: <output id="sync-value">0 ms</output>
         <input type="range" id="sync" min="-300" max="300" step="10" value="0">
