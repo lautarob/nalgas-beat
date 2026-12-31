@@ -63,6 +63,7 @@ No hay build ni dependencias.
 ```sh
 npm start   # http://127.0.0.1:8080
 npm test
+npm run bump   # antes de publicar, si cambió el JS o el CSS
 ```
 
 Cada push a `main` se publica en GitHub Pages.
