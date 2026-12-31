@@ -9,10 +9,16 @@ Juego de ritmo para el navegador del celular. Un carpincho de espaldas, dos carr
 ## Cómo se juega
 
 1. Elegí una canción completa del buscador, un mp3 tuyo, el tema del juego o música que ya suene en otra app.
-2. Tocá la mitad izquierda para el cachete izquierdo y la derecha para el derecho. Si caen las dos fichas unidas, usá los dos pulgares. Si la ficha es larga, mantené.
+2. Elegí con qué jugás:
+   - **Solo culo:** la mitad izquierda de la pantalla es el cachete izquierdo y la derecha, el derecho.
+   - **Culo y dedos:** cuatro columnas. Al medio van las nalgas (fichas redondas) y a los costados los dedos (fichas cuadradas). A más dificultad, más dedos y cambios más seguidos.
+
+   Si caen dos fichas unidas, usá los dos pulgares. Si la ficha es larga, mantené.
 3. Hasta 65 ms de error es perfecto y hasta 140 ms es bien. Cada 10 de combo sube el multiplicador, hasta x4.
 
-La partida tiene cuatro tramos: las dos juntas, de a una, más rápido y todo mezclado. El modo **Entrenar** juega solo, para seguirlo con los glúteos propios. En computadora se usan las flechas o F y J.
+La partida tiene cuatro tramos: las dos juntas, de a una, más rápido y todo mezclado. El modo **Entrenar** juega solo, para seguirlo con los glúteos propios. Con dedos es mixto: las nalgas las ponés vos y solo puntúan los toques. En computadora se usan las flechas o F y J para las nalgas, y D y K para los dedos.
+
+Las frases que aparecen mientras jugás están en `js/phrases.js`, agrupadas por situación.
 
 Si con auriculares Bluetooth las fichas llegan antes que el sonido, corregilo con "Ajuste de sonido" hacia la derecha.
 
