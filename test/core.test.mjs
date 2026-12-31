@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { analyzeBeats, fitTaps, beatGrid } from '../js/beat.js';
 import { buildChart, DIFFICULTIES } from '../js/chart.js';
 import { Engine } from '../js/engine.js';
+import { isPlayable } from '../js/search.js';
 
 const RATE = 44100;
 function drums(bpm, start, seconds) {
@@ -43,21 +44,25 @@ test('silencio y audio corto dan error claro', () => {
   assert.throws(() => analyzeBeats(new Float32Array(RATE), RATE), /corto/);
 });
 
-test('los toques fijan fase y resuelven mitad o doble de tempo', () => {
+test('los toques parejos dan tempo y fase', () => {
   const jitter = [0.01, -0.015, 0.02, 0, -0.01, 0.012, -0.02, 0.005];
-  const taps = jitter.map((j, i) => 10.2 + i * (60 / 85.5) + j);
-  const fit = fitTaps(taps, 171);
-  assert.ok(fit.hinted);
-  assert.ok(Math.abs(fit.bpm - 85.5) < 0.01);
-  assert.ok(Math.abs(fit.phase - 10.2) < 0.02);
-  const free = fitTaps(jitter.map((j, i) => 3 + i * 0.5 + j));
-  assert.ok(Math.abs(free.bpm - 120) < 1.5);
+  const fit = fitTaps(jitter.map((j, i) => 3 + i * 0.5 + j));
+  assert.ok(Math.abs(fit.bpm - 120) < 1.5);
+  assert.ok(Math.abs(fit.phase - 3) < 0.02);
   assert.equal(fitTaps([1, 2]), null);
 });
 
 test('un toque salteado no rompe el ajuste', () => {
-  const fit = fitTaps([0, 0.5, 1, 2, 2.5, 3].map((t) => t + 1), 120);
+  const fit = fitTaps([0, 0.5, 1, 2, 2.5, 3].map((t) => t + 1));
   assert.ok(Math.abs(fit.phase - 1) < 0.001);
+});
+
+test('solo se ofrecen canciones que se pueden reproducir', () => {
+  const ok = { is_streamable: true, access: { stream: true }, is_stream_gated: false, duration: 200 };
+  assert.ok(isPlayable(ok));
+  for (const bad of [{ is_streamable: false }, { access: { stream: false } }, { is_stream_gated: true }, { is_unlisted: true }, { allowed_api_keys: ['x'] }, { duration: 3000 }]) {
+    assert.ok(!isPlayable({ ...ok, ...bad }), JSON.stringify(bad));
+  }
 });
 
 for (const difficulty of Object.keys(DIFFICULTIES)) {

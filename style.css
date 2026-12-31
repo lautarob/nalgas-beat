@@ -33,7 +33,6 @@ h1 span:last-child { color: var(--coral); }
 .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
 .btn:disabled { opacity: .55; }
 .primary { background: var(--teal); font-size: 1.12rem; }
-.spotify { background: var(--ink); color: var(--cream); }
 :focus-visible { outline: 3px solid #5b3df5; outline-offset: 3px; }
 .sr { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .sr:focus-visible { outline: none; }
@@ -58,6 +57,7 @@ input[type=search] { min-width: 0; font: 700 1rem inherit; font-family: inherit;
 .song { display: flex; gap: 14px; align-items: center; padding: 12px; border: 3px solid var(--ink); border-radius: 18px; background: var(--sun); }
 .song img { width: 72px; height: 72px; }
 .song span { color: var(--ink); }
+.song a { font-size: .88rem; font-weight: 700; color: var(--ink); padding-block: 4px; }
 .options { display: flex; gap: 8px; }
 .options label { position: relative; flex: 1 1 0; }
 h3 { margin: 0 0 6px; font-weight: 800; font-size: .92rem; }
@@ -67,6 +67,8 @@ h3 { margin: 0 0 6px; font-weight: 800; font-size: .92rem; }
 .options input:focus-visible + span { outline: 3px solid #5b3df5; outline-offset: 2px; }
 .range { font-weight: 800; font-size: .92rem; }
 .range input { width: 100%; height: 32px; accent-color: var(--coral); }
+.legal { padding-block: 6px; font-size: .82rem; }
+a { color: #4426c9; }
 .steps { font-size: 1.08rem; line-height: 1.45; padding-left: 1.4em; display: grid; gap: 10px; }
 .tapzone { background: var(--coral); align-items: center; justify-content: center; text-align: center; touch-action: none; user-select: none; -webkit-user-select: none; }
 .tapzone h2 { font-size: 2rem; max-width: 9em; }

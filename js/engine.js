@@ -9,7 +9,7 @@ export class Engine {
     this.auto = auto;
     this.adaptive = adaptive;
     this.onEvent = onEvent;
-    this.shift = 0; // corrección fina aprendida de los toques (solo Spotify)
+    this.shift = 0; // corrección fina aprendida de los toques (música de otra app)
     this.score = 0;
     this.combo = 0;
     this.maxCombo = 0;

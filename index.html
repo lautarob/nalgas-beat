@@ -28,18 +28,18 @@
         <label class="btn" for="file">Usar un mp3 mío</label>
         <input type="file" id="file" accept="audio/*,.mp3,.m4a,.wav" class="sr">
         <button class="btn" data-go="external">Música de otra app (Spotify, YouTube)</button>
-        <button class="btn spotify" id="spotify-home" hidden>Conectar Spotify</button>
       </div>
     </section>
 
     <section id="search" class="screen panel" hidden>
-      <header class="bar"><button class="back" data-go="home" aria-label="Volver">←</button><h2 id="search-title">Elegí una canción</h2></header>
+      <header class="bar"><button class="back" data-go="home" aria-label="Volver">←</button><h2>Elegí una canción</h2></header>
       <form id="search-form" role="search">
-        <input type="search" id="query" placeholder="Tema o artista" aria-label="Tema o artista" autocomplete="off" enterkeyhint="search">
+        <input type="search" id="query" placeholder="Tema, artista o género" aria-label="Tema, artista o género" autocomplete="off" enterkeyhint="search">
         <button class="btn primary">Buscar</button>
       </form>
       <p id="search-status" class="note" role="status"></p>
       <ul id="results"></ul>
+      <p class="note legal">Música de <a href="https://audius.co" target="_blank" rel="noopener">Audius</a>, bajo su <a href="http://audius.org/open-music-license.pdf" target="_blank" rel="noopener">Open Music License</a>. Al usar el buscador aceptás sus <a href="https://audius.co/legal/api-terms" target="_blank" rel="noopener">términos</a> y su <a href="https://audius.co/legal/privacy-policy" target="_blank" rel="noopener">política de privacidad</a>.</p>
     </section>
 
     <section id="external" class="screen panel" hidden>
@@ -55,7 +55,7 @@
 
     <section id="ready" class="screen panel" hidden>
       <header class="bar"><button class="back" id="ready-back" aria-label="Volver">←</button><h2>Lista para jugar</h2></header>
-      <div class="song"><img id="song-cover" alt="" hidden><div><strong id="song-title"></strong><span id="song-artist"></span><span id="song-bpm"></span></div></div>
+      <div class="song"><img id="song-cover" alt=""><div><strong id="song-title"></strong><span id="song-artist"></span><span id="song-bpm"></span><a id="song-credit" target="_blank" rel="noopener" hidden></a></div></div>
       <div class="group" id="difficulty" role="radiogroup" aria-labelledby="difficulty-label"><h3 id="difficulty-label">Dificultad</h3>
         <div class="options">
         <label><input type="radio" name="difficulty" value="facil"><span>Fácil</span></label>
@@ -66,13 +66,7 @@
       <div class="group" id="length" role="radiogroup" aria-labelledby="length-label"><h3 id="length-label">Duración</h3>
         <div class="options">
         <label><input type="radio" name="length" value="short"><span>Corta</span></label>
-        <label><input type="radio" name="length" value="long" checked><span>Larga</span></label>
-        </div>
-      </div>
-      <div class="group" id="where" role="radiogroup" aria-labelledby="where-label" hidden><h3 id="where-label">¿Dónde suena?</h3>
-        <div class="options">
-        <label><input type="radio" name="where" value="app" checked><span>App de Spotify</span></label>
-        <label><input type="radio" name="where" value="web"><span>En esta página</span></label>
+        <label><input type="radio" name="length" value="long" checked><span>Completa</span></label>
         </div>
       </div>
       <div class="group" id="mode" role="radiogroup" aria-labelledby="mode-label"><h3 id="mode-label">Modo</h3>
@@ -119,7 +113,7 @@
     </section>
 
     <section id="loading" class="screen modal" hidden>
-      <div class="card"><div class="spinner"></div><p id="loading-text" role="status"></p></div>
+      <div class="card"><div class="spinner"></div><p id="loading-text" role="status"></p><button class="btn" id="cancel">Cancelar</button></div>
     </section>
     <div id="toast" role="alert" hidden></div>
   </main>

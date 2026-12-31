@@ -38,44 +38,27 @@ export async function decodeSong(arrayBuffer) {
   return { buffer, ...analyzeBeats(toMono(buffer), buffer.sampleRate) };
 }
 
-/** Repite el tramo central cortando justo en un compás, para estirar un preview de 30 s. */
-export function extendSong(song) {
-  const { buffer, beats, strengthAt } = song;
-  const a = Math.min(4, beats.length - 1);
-  const span = Math.floor((beats.length - 2 - a) / 8) * 8;
-  if (span < 16) return song;
-  const rate = buffer.sampleRate;
-  const from = Math.round(beats[a] * rate);
-  const to = Math.round(beats[a + span] * rate);
-  const fade = Math.round(rate * 0.012);
-  const length = to + (buffer.length - from);
-  const out = new AudioBuffer({ length, numberOfChannels: buffer.numberOfChannels, sampleRate: rate });
-  for (let c = 0; c < buffer.numberOfChannels; c++) {
-    const src = buffer.getChannelData(c);
-    const dst = out.getChannelData(c);
-    dst.set(src.subarray(0, to));
-    dst.set(src.subarray(from), to);
-    for (let i = 0; i < fade; i++) {
-      const k = i / fade;
-      const tail = src[to + i] ?? 0;
-      dst[to + i] = tail * (1 - k) + src[from + i] * k;
+/** Segundo donde arranca el tramo de `length` segundos con más ritmo. */
+export function liveliestStart({ buffer, beats, strengthAt }, length) {
+  const power = beats.map(strengthAt);
+  let best = 0;
+  let bestSum = -1;
+  for (let i = 0, end = 0, sum = 0; i < beats.length; i++) {
+    while (end < beats.length && beats[end] < beats[i] + length) sum += power[end++];
+    if (i % 4 === 0 && beats[i] + length <= buffer.duration && sum > bestSum) {
+      bestSum = sum;
+      best = beats[i];
     }
+    sum -= power[i];
   }
-  const jump = (to - from) / rate;
-  const cut = to / rate;
-  return {
-    ...song,
-    buffer: out,
-    beats: [...beats.slice(0, a + span), ...beats.slice(a).map((b) => b + jump)],
-    strengthAt: (t) => strengthAt(t < cut ? t : t - jump),
-  };
+  return best;
 }
 
 /** Reproduce un AudioBuffer y dice en qué segundo de la canción va, tal como se escucha. */
 export class BufferSource {
-  constructor(buffer, leadIn = 2.4) {
+  constructor(buffer, position) {
     this.buffer = buffer;
-    this.position = -leadIn;
+    this.position = position; // negativo: silencio de cuenta regresiva
     this.playing = false;
   }
 
@@ -83,12 +66,13 @@ export class BufferSource {
     const audio = unlockAudio();
     if (audio.state !== 'running') await audio.resume();
     this.gain = audio.createGain();
-    this.gain.gain.value = 0.85;
     this.gain.connect(audio.destination);
     this.node = audio.createBufferSource();
     this.node.buffer = this.buffer;
     this.node.connect(this.gain);
     const begin = audio.currentTime + 0.08;
+    this.gain.gain.setValueAtTime(0.0001, begin);
+    this.gain.gain.linearRampToValueAtTime(0.85, begin + (this.position > 0 ? 0.4 : 0.01));
     this.origin = begin - this.position;
     this.node.start(begin + Math.max(0, -this.position), Math.max(0, this.position));
     this.smooth = null;
@@ -117,9 +101,9 @@ export class BufferSource {
   }
 
   stop() {
-    if (this.playing) this.gain.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.3);
-    const { node } = this;
-    if (this.playing) node.stop(ctx.currentTime + 0.35);
+    if (!this.playing) return;
+    this.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+    this.node.stop(ctx.currentTime + 0.4);
     this.playing = false;
   }
 }
@@ -128,7 +112,6 @@ export class BufferSource {
 export class ClockSource {
   constructor() {
     this.origin = performance.now() / 1000;
-    this.external = true;
   }
   async play() {}
   time() {

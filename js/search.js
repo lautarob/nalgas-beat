@@ -1,52 +1,88 @@
-// Buscador sin login: catálogo público de Deezer con previews de 30 s que permiten CORS.
-// La API solo habla JSONP, así que corre en un iframe aislado: ese script ajeno nunca
-// llega a tocar la página ni el token de Spotify.
-function jsonp(url, timeout = 9000) {
-  return new Promise((resolve, reject) => {
-    const frame = document.createElement('iframe');
-    frame.setAttribute('sandbox', 'allow-scripts');
-    frame.hidden = true;
-    const src = `${url}${url.includes('?') ? '&' : '?'}output=jsonp&callback=cb`;
-    frame.srcdoc = `<script>function cb(d){parent.postMessage({ok:1,d:d},'*')}<\/script><script src="${src.replaceAll('&', '&amp;').replaceAll('"', '%22')}" onerror="parent.postMessage({ok:0},'*')"><\/script>`;
-    const finish = (fn, value) => {
-      clearTimeout(timer);
-      removeEventListener('message', onMessage);
-      frame.remove();
-      fn(value);
-    };
-    const onMessage = (e) => {
-      if (e.source !== frame.contentWindow) return;
-      if (e.data?.ok && e.data.d && !e.data.d.error) finish(resolve, e.data.d);
-      else finish(reject, new Error('El buscador no respondió bien. Probá de nuevo.'));
-    };
-    const timer = setTimeout(() => finish(reject, new Error('El buscador tardó demasiado. Revisá la conexión.')), timeout);
-    addEventListener('message', onMessage);
-    document.body.append(frame);
-  });
+// Canciones completas desde la API pública de Audius: no pide clave y permite CORS.
+// Términos: https://audius.co/legal/api-terms y http://audius.org/open-music-license.pdf
+// El audio queda solo en memoria, porque los términos no permiten guardarlo entre sesiones.
+const API = 'https://api.audius.co/v1';
+const APP = 'NalgasBeat';
+const MIN_SECONDS = 45;
+const MAX_SECONDS = 6 * 60; // más largo no entra cómodo en la memoria de un celular
+
+const UNAVAILABLE = 'Audius no responde en este momento. Probá de nuevo o elegí una de estas.';
+
+/** Temas CC BY incluidos en el juego: siempre hay algo para tocar si Audius se cae. */
+export const LOCAL_TRACKS = [
+  ['urbana-metronica', 'Urbana-Metronica (wooh-yeah mix)', 'spinningmerkaba', 'https://ccmixter.org/files/jlbrock44/33345'],
+  ['toronto-is-my-beat', 'Toronto Is My Beat', 'Whitewolf', 'https://ccmixter.org/files/Whitewolf225/60181'],
+  ['admiral-funk', 'Admiral funk', 'sparky', 'https://ccmixter.org/files/sparky/64447'],
+].map(([file, title, artist, page]) => ({ id: `cc:${file}`, title, artist, cover: '', source: 'ccMixter, CC BY 3.0', page, audio: `music/${file}.mp3` }));
+
+async function get(path, params) {
+  const url = `${API}${path}?${new URLSearchParams({ ...params, app_name: APP })}`;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(9000) });
+      if (res.ok) return (await res.json()).data || [];
+    } catch {
+      // Sin red o sin respuesta a tiempo: se reintenta igual que un error del servidor.
+    }
+    if (attempt) throw new Error(UNAVAILABLE);
+    await new Promise((r) => setTimeout(r, 700));
+  }
 }
 
 const https = (u) => (typeof u === 'string' && u.startsWith('https://') ? u : '');
 
-function toTrack(t) {
-  return {
-    id: `dz:${t.id}`,
-    title: String(t.title_short || t.title),
-    artist: String(t.artist?.name || ''),
-    cover: https(t.album?.cover_medium),
-    preview: https(t.preview),
-  };
-}
+// Se respetan las restricciones de cada artista: nada pago, privado ni borrado.
+export const isPlayable = (t) =>
+  Boolean(t.is_streamable && t.access?.stream && !t.is_stream_gated && !t.is_unlisted && !t.is_delete) &&
+  !t.allowed_api_keys?.length &&
+  t.duration >= MIN_SECONDS &&
+  t.duration <= MAX_SECONDS;
+
+const toTrack = (t) => ({
+  id: `au:${t.id}`,
+  title: String(t.title),
+  artist: String(t.user?.name || ''),
+  cover: https(t.artwork?.['150x150']),
+  source: 'Audius',
+  page: `https://audius.co${t.permalink}`,
+  audio: `${API}/tracks/${encodeURIComponent(t.id)}/stream?app_name=${APP}`,
+});
 
 export async function searchTracks(query) {
-  const url = query
-    ? `https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=25`
-    : 'https://api.deezer.com/chart/0/tracks?limit=25';
-  const { data = [] } = await jsonp(url);
-  return data.map(toTrack).filter((t) => t.preview);
+  const data = query
+    ? await get('/tracks/search', { query, limit: '50' })
+    : await get('/tracks/trending', { time: 'month', limit: '60' });
+  return data.filter(isPlayable).map(toTrack);
 }
 
-export async function downloadPreview(track) {
-  const res = await fetch(track.preview);
-  if (!res.ok) throw new Error('No pude bajar esa canción. Volvé a buscarla.');
-  return res.arrayBuffer();
+/** Baja la canción entera avisando el avance (0 a 1). Corta si la descarga se traba. */
+export async function downloadTrack(track, onProgress = () => {}, signal) {
+  const stall = new AbortController();
+  const abort = () => stall.abort();
+  signal?.addEventListener('abort', abort);
+  let timer = setTimeout(abort, 20000);
+  try {
+    const res = await fetch(track.audio, { signal: stall.signal });
+    if (!res.ok) throw new Error('No pude bajar esa canción. Probá con otra.');
+    const total = Number(res.headers.get('content-length'));
+    const chunks = [];
+    let size = 0;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      clearTimeout(timer);
+      timer = setTimeout(abort, 20000);
+      chunks.push(value);
+      size += value.length;
+      if (total) onProgress(Math.min(1, size / total));
+    }
+    return await new Blob(chunks).arrayBuffer();
+  } catch (error) {
+    if (stall.signal.aborted) throw new Error('La descarga se trabó. Probá de nuevo o con otra canción.');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
 }

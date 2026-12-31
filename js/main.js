@@ -2,20 +2,21 @@ import { analyzeBeats, beatGrid, fitTaps, median } from './beat.js';
 import { buildChart } from './chart.js';
 import { Engine, grade } from './engine.js';
 import { Renderer } from './render.js';
-import { BufferSource, ClockSource, clap, decodeSong, extendSong, releaseAudio, renderDemo, unlockAudio } from './audio.js';
-import { downloadPreview, searchTracks } from './search.js';
-import * as spotify from './spotify.js';
+import { BufferSource, ClockSource, clap, decodeSong, liveliestStart, releaseAudio, renderDemo, unlockAudio } from './audio.js';
+import { LOCAL_TRACKS, downloadTrack, searchTracks } from './search.js';
 
 const $ = (id) => document.getElementById(id);
 const choice = (name) => document.querySelector(`input[name=${name}]:checked`).value;
 const EXTERNAL_SECONDS = { short: 45, long: 100 };
+const SHORT_SECONDS = 60;
+const LEAD_IN = 2.4;
+const TAPS_NEEDED = 12;
 
 const renderer = new Renderer($('stage'));
 let screen = 'home';
-let song = null; // { track, audio?: {buffer, beats, bpm, strengthAt}, kind: audio | clock | spotify }
+let song = null; // { track, audio?: {buffer, beats, bpm, strengthAt}, kind: audio | clock }
 let source = null;
 let round = null; // partida en curso
-let searchMode = 'free';
 let job = 0; // descarta respuestas de pedidos viejos
 
 // ---------- Pantallas ----------
@@ -33,12 +34,19 @@ function toast(message) {
   toastTimer = setTimeout(() => ($('toast').hidden = true), 6000);
 }
 
+let cancelLoading = () => {};
 async function withLoading(text, back, task) {
   const id = ++job;
+  const abort = new AbortController();
+  cancelLoading = () => {
+    job++;
+    abort.abort();
+    show(back);
+  };
   $('loading-text').textContent = text;
   show('loading');
   try {
-    return { value: await task(), current: id === job };
+    return { value: await task(abort.signal), current: id === job };
   } catch (error) {
     if (id === job) {
       show(back);
@@ -48,24 +56,21 @@ async function withLoading(text, back, task) {
   }
 }
 
+$('cancel').addEventListener('click', () => cancelLoading());
+
 document.addEventListener('click', (e) => {
   const target = e.target.closest('[data-go]');
   if (!target) return;
   job++;
   stopRound();
-  if (target.dataset.go === 'search') openSearch('free');
+  if (target.dataset.go === 'search') openSearch();
   else show(target.dataset.go);
 });
 
 // ---------- Elegir canción ----------
-function openSearch(mode) {
-  searchMode = mode;
-  $('search-title').textContent = mode === 'spotify' ? 'Buscar en Spotify' : 'Elegí una canción';
-  $('results').replaceChildren();
-  $('query').value = '';
+function openSearch() {
   show('search');
-  if (mode === 'free') runSearch('');
-  else $('search-status').textContent = 'Escribí un tema o artista.';
+  if (!$('results').childElementCount) runSearch('');
 }
 
 let searchId = 0;
@@ -74,14 +79,31 @@ async function runSearch(query) {
   const status = $('search-status');
   status.textContent = 'Buscando...';
   $('results').replaceChildren();
+  let tracks;
+  let message;
   try {
-    const tracks = await (searchMode === 'spotify' ? spotify.searchSpotify(query) : searchTracks(query));
-    if (id !== searchId) return;
-    status.textContent = tracks.length ? (query ? '' : 'Lo más escuchado ahora') : 'No encontré nada con ese nombre.';
-    $('results').append(...tracks.map(resultRow));
+    tracks = await searchTracks(query);
+    message = query ? '' : 'Lo más escuchado del mes en Audius';
+    if (!tracks.length) {
+      tracks = LOCAL_TRACKS;
+      message = 'No encontré nada con ese nombre. Audius tiene artistas independientes: probá con un género, o con una de estas.';
+    }
   } catch (error) {
-    if (id === searchId) status.textContent = error instanceof TypeError ? 'No hay conexión. Probá de nuevo.' : error.message;
+    tracks = LOCAL_TRACKS;
+    message = error.message;
   }
+  if (id !== searchId) return;
+  status.textContent = message;
+  $('results').append(...tracks.map(resultRow));
+}
+
+// Algunas portadas de Audius no cargan: en ese caso va el ícono del juego.
+function setCover(img, src) {
+  img.onerror = () => {
+    img.onerror = null;
+    img.src = 'icon.svg';
+  };
+  img.src = src || 'icon.svg';
 }
 
 function resultRow(track) {
@@ -90,7 +112,7 @@ function resultRow(track) {
   const img = document.createElement('img');
   img.alt = '';
   img.loading = 'lazy';
-  if (track.cover) img.src = track.cover;
+  setCover(img, track.cover);
   const text = document.createElement('div');
   const title = document.createElement('strong');
   title.textContent = track.title;
@@ -98,7 +120,7 @@ function resultRow(track) {
   artist.textContent = track.artist;
   text.append(title, artist);
   button.append(img, text);
-  button.addEventListener('click', () => (track.spotifyId ? pickSpotify(track) : pickFree(track)));
+  button.addEventListener('click', () => pickTrack(track));
   li.append(button);
   return li;
 }
@@ -107,13 +129,17 @@ $('search-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const query = $('query').value.trim();
   $('query').blur();
-  if (query || searchMode === 'free') runSearch(query);
+  runSearch(query);
 });
 
-async function pickFree(track) {
+async function pickTrack(track) {
   unlockAudio();
-  const { value, current } = await withLoading('Buscando el ritmo...', 'search', async () => decodeSong(await downloadPreview(track)));
-  if (current) ready({ kind: 'audio', track, audio: value, back: 'search', loop: true });
+  const { value, current } = await withLoading('Bajando la canción...', 'search', async (signal) => {
+    const data = await downloadTrack(track, (p) => ($('loading-text').textContent = `Bajando la canción... ${Math.round(p * 100)}%`), signal);
+    if (!signal.aborted) $('loading-text').textContent = 'Buscando el ritmo...';
+    return decodeSong(data);
+  });
+  if (current) ready({ kind: 'audio', track, audio: value, back: 'search' });
 }
 
 $('file').addEventListener('change', async (e) => {
@@ -142,22 +168,20 @@ $('external-start').addEventListener('click', () => {
   ready({ kind: 'clock', track: { id: 'external', title: 'Tu música', artist: 'Suena en otra app' }, back: 'external' });
 });
 
-async function pickSpotify(track) {
-  const { value, current } = await withLoading('Buscando el tempo...', 'search', () => spotify.lookupBpm(track));
-  if (current) ready({ kind: 'spotify', track, bpm: value, back: 'search' });
-}
-
 // ---------- Antes de jugar ----------
 function ready(next) {
   song = next;
   const { track } = song;
   $('song-title').textContent = track.title;
   $('song-artist').textContent = track.artist;
-  const bpm = song.audio?.bpm || song.bpm;
+  const bpm = song.audio?.bpm;
   $('song-bpm').textContent = bpm ? `${Math.round(bpm)} BPM` : 'El pulso lo marcás vos';
-  $('song-cover').hidden = !track.cover;
-  if (track.cover) $('song-cover').src = track.cover;
-  $('where').hidden = song.kind !== 'spotify';
+  setCover($('song-cover'), track.cover);
+  $('song-credit').hidden = !track.page;
+  if (track.page) {
+    $('song-credit').href = track.page;
+    $('song-credit').textContent = `Escuchar en ${track.source}`;
+  }
   $('sync-row').hidden = song.kind !== 'audio';
   show('ready');
 }
@@ -188,29 +212,24 @@ async function start() {
   stopRound();
   if (song.kind === 'audio') return startAudio();
   releaseAudio();
-  if (song.kind === 'clock') {
-    source = new ClockSource();
-    return calibrate();
-  }
-  source = new spotify.SpotifySource(song.track, choice('where'));
-  const { current } = await withLoading('Arrancando Spotify...', 'ready', () => source.play());
-  if (current) calibrate();
+  source = new ClockSource();
+  calibrate();
 }
 
 async function startAudio() {
-  let audio = song.audio;
-  const long = choice('length') === 'long';
-  if (long && song.loop) audio = song.extended ??= extendSong(song.audio);
+  const { audio } = song;
   const { duration } = audio.buffer;
-  const limit = long ? duration : Math.min(duration, song.loop ? 30 : 60);
+  // "Corta" juega el minuto con más ritmo, no el comienzo, que suele ser una intro.
+  const from = choice('length') === 'short' && duration > SHORT_SECONDS ? liveliestStart(audio, SHORT_SECONDS) : 0;
+  const to = from ? from + SHORT_SECONDS : choice('length') === 'short' ? Math.min(duration, SHORT_SECONDS) : duration;
   const chart = buildChart(audio.beats, {
     difficulty: choice('difficulty'),
     strengthAt: audio.strengthAt,
-    from: 0.05,
-    to: limit - 0.5,
+    from: from + 0.05,
+    to: to - 0.5,
     seed: hash(song.track.id),
   });
-  source = new BufferSource(audio.buffer);
+  source = new BufferSource(audio.buffer, from - LEAD_IN);
   await source.play();
   begin(chart, audio.beats, -Number(sync.value) / 1000);
 }
@@ -226,13 +245,10 @@ let taps = [];
 function calibrate() {
   taps = [];
   paintTaps();
-  $('calibrate-note').textContent = song.bpm
-    ? 'Con 8 toques seguidos alcanza: ya sé el tempo, falta saber dónde cae.'
-    : 'Seguí el golpe principal con toques parejos.';
+  $('calibrate-note').textContent = 'Seguí el golpe principal con toques parejos.';
   show('calibrate');
 }
-const tapsNeeded = () => (song.bpm ? 8 : 12);
-const paintTaps = () => ($('tap-count').textContent = tapsNeeded() - taps.length);
+const paintTaps = () => ($('tap-count').textContent = TAPS_NEEDED - taps.length);
 
 $('calibrate').addEventListener('pointerdown', (e) => {
   if (e.target.closest('.back') || !source) return;
@@ -245,8 +261,8 @@ $('calibrate').addEventListener('pointerdown', (e) => {
   $('tap-count').classList.remove('hit');
   void $('tap-count').offsetWidth;
   $('tap-count').classList.add('hit');
-  if (taps.length < tapsNeeded()) return;
-  const fit = fitTaps(taps, song.bpm);
+  if (taps.length < TAPS_NEEDED) return;
+  const fit = fitTaps(taps);
   if (!fit || fit.error > 0.09) {
     taps = [];
     paintTaps();
@@ -254,15 +270,9 @@ $('calibrate').addEventListener('pointerdown', (e) => {
     return;
   }
   const from = source.time() + 2.6;
-  const maxEnd = song.track.duration ? song.track.duration - 2 : Infinity;
-  const to = Math.min(maxEnd, from + EXTERNAL_SECONDS[choice('length')]);
+  const to = from + EXTERNAL_SECONDS[choice('length')];
   const beats = beatGrid(fit.phase, fit.period, from, to);
   const chart = buildChart(beats, { difficulty: choice('difficulty'), from, to, seed: hash(song.track.id) });
-  if (!chart.notes.length) {
-    source.stop();
-    show('ready');
-    return toast('Queda muy poco de la canción. Empezala de nuevo.');
-  }
   begin(chart, beats, 0);
 });
 
@@ -419,7 +429,7 @@ function finish() {
   );
   $('share').onclick = async () => {
     const text = game.auto ? 'Entrené los glúteos con Nalgas Beat. Te toca.' : `Hice ${game.score.toLocaleString('es-AR')} puntos con "${song.track.title}" en Nalgas Beat. A ver si me ganás.`;
-    const url = spotify.redirectUri();
+    const url = new URL('.', location.href).href;
     try {
       if (navigator.share) await navigator.share({ title: 'Nalgas Beat', text, url });
       else {
@@ -471,24 +481,3 @@ function frame(now) {
   if (game.isOver(time)) finish();
 }
 requestAnimationFrame(frame);
-
-// ---------- Spotify (aparece solo si hay Client ID) ----------
-function paintSpotify() {
-  $('spotify-home').hidden = !spotify.clientId();
-  $('spotify-home').textContent = spotify.isLoggedIn() ? 'Buscar en Spotify' : 'Conectar Spotify';
-}
-$('spotify-home').addEventListener('click', () => {
-  if (spotify.isLoggedIn()) openSearch('spotify');
-  else spotify.login().catch((e) => toast(e.message));
-});
-$('where').addEventListener('change', () => choice('where') === 'web' && spotify.preloadSdk());
-paintSpotify();
-if (spotify.clientId()) {
-  spotify
-    .handleRedirect()
-    .then((back) => {
-      paintSpotify();
-      if (back) openSearch('spotify');
-    })
-    .catch((e) => toast(e.message));
-}

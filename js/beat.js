@@ -201,34 +201,20 @@ export function analyzeBeats(samples, sampleRate) {
   return { bpm, beats, strengthAt };
 }
 
-/**
- * Ajusta un pulso a los toques del jugador. Con bpmHint fija el tempo (probando mitad y
- * doble) y solo busca la fase; sin él, deduce las dos cosas de los toques.
- */
-export function fitTaps(taps, bpmHint = null) {
+/** Deduce tempo y fase de los toques del jugador. */
+export function fitTaps(taps) {
   if (taps.length < 4) return null;
-  const tapped = median(taps.slice(1).map((t, i) => t - taps[i]));
-  if (!(tapped > 0.2 && tapped < 2)) return null;
-  let period = tapped;
-  let hinted = false;
-  if (bpmHint) {
-    const options = [0.5, 1, 2].map((m) => 60 / (bpmHint * m));
-    const near = options.reduce((a, b) => (Math.abs(Math.log(b / tapped)) < Math.abs(Math.log(a / tapped)) ? b : a));
-    if (Math.abs(near / tapped - 1) < 0.12) {
-      period = near;
-      hinted = true;
-    }
-  }
+  let period = median(taps.slice(1).map((t, i) => t - taps[i]));
+  if (!(period > 0.2 && period < 2)) return null;
   const index = [0];
   for (let i = 1; i < taps.length; i++) index.push(index[i - 1] + Math.max(1, Math.round((taps[i] - taps[i - 1]) / period)));
-  if (!hinted) {
-    period = linearFit(index, taps).slope;
-    const bpm = 60 / period;
-    if (Math.abs(bpm - Math.round(bpm)) < 0.7) period = 60 / Math.round(bpm);
-  }
+  period = linearFit(index, taps).slope;
+  // Casi toda la música tiene un tempo entero.
+  const bpm = 60 / period;
+  if (Math.abs(bpm - Math.round(bpm)) < 0.7) period = 60 / Math.round(bpm);
   const phase = median(taps.map((t, i) => t - index[i] * period));
   const error = Math.sqrt(taps.reduce((s, t, i) => s + (t - index[i] * period - phase) ** 2, 0) / taps.length);
-  return { period, phase, bpm: 60 / period, error, hinted };
+  return { period, phase, bpm: 60 / period, error };
 }
 
 /** Grilla regular de beats entre dos tiempos. */
