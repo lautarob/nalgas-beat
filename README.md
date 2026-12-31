@@ -4,6 +4,8 @@ Juego de ritmo para el navegador del celular. Un carpincho de espaldas, dos carr
 
 **Jugar:** https://lautarob.github.io/nalgas-beat/
 
+![Inicio y partida en un celular](docs/captura.png)
+
 ## Cómo se juega
 
 1. Elegí una canción del buscador, un mp3 tuyo, el tema del juego o música que ya suene en otra app.
